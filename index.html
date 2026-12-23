@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#10241f">
+<title>Bingo in sala</title>
+<style>
+:root { --fondo:#10241f; --piano:#1a352e; --linea:#34564c; --testo:#f4f1e6; --tenue:#a9c0b6; --carta:#fbf5e3; --inchiostro:#22201b; --timbro:#d8342b; --oro:#ffc83d; }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; background:var(--fondo); color:var(--testo); font:17px/1.4 system-ui,sans-serif; padding-bottom:calc(92px + env(safe-area-inset-bottom)); }
+main { max-width:560px; margin:auto; padding:12px 14px; }
+h2 { font-size:18px; margin:22px 0 8px; }
+p { margin:6px 0; }
+button { font:600 17px system-ui,sans-serif; min-height:48px; padding:0 16px; border:1px solid var(--linea); border-radius:10px; background:var(--piano); color:var(--testo); touch-action:manipulation; }
+button.forte { background:var(--oro); border-color:var(--oro); color:#231a00; }
+button:focus-visible, input:focus-visible { outline:3px solid var(--oro); outline-offset:2px; }
+button:disabled { opacity:.5; }
+.fila { display:flex; gap:8px; flex-wrap:wrap; }
+.fila > button { flex:1 1 auto; }
+.tenue { color:var(--tenue); font-size:15px; }
+
+.ultimo { display:flex; align-items:center; gap:16px; min-height:112px; }
+#grande { font:800 104px/1 system-ui,sans-serif; font-variant-numeric:tabular-nums; min-width:124px; text-align:center; color:var(--oro); }
+.ultimo .lato { flex:1; min-width:0; }
+#recenti { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; color:var(--tenue); min-height:31px; }
+#avviso { font-size:19px; font-weight:600; padding:10px 14px; border-radius:10px; background:var(--piano); }
+#avviso.vicino { background:var(--oro); color:#231a00; }
+
+.cartella { background:var(--carta); color:var(--inchiostro); border-radius:8px; padding:8px; margin:12px 0; }
+.cartella header { display:flex; justify-content:space-between; align-items:center; font-size:15px; padding:0 2px 6px; }
+.cartella header button { min-height:44px; font-size:14px; background:none; border:0; color:var(--inchiostro); text-decoration:underline; padding:0 6px; }
+.griglia { display:grid; grid-template-columns:repeat(9,1fr); gap:1px; background:#b9ae90; border:1px solid #b9ae90; }
+.griglia > * { background:var(--carta); aspect-ratio:1/1.1; display:grid; place-items:center; font:700 19px system-ui,sans-serif; font-variant-numeric:tabular-nums; }
+.griglia .vuota { background:#e4dabd; }
+.griglia .segnato span { background:var(--timbro); color:#fff; border-radius:50%; width:34px; height:34px; max-width:96%; display:grid; place-items:center; }
+.griglia .manca { background:var(--oro); }
+
+#tabellone, #anteprima { display:grid; grid-template-columns:repeat(10,1fr); gap:4px; }
+#tabellone button, #anteprima button { min-height:44px; padding:0; border-radius:6px; font-size:16px; font-variant-numeric:tabular-nums; }
+#tabellone .si, #anteprima .si { background:var(--timbro); border-color:var(--timbro); color:#fff; }
+
+#barra { position:fixed; inset:auto 0 0; background:var(--piano); border-top:1px solid var(--linea); padding:10px 14px calc(10px + env(safe-area-inset-bottom)); }
+#barra > div { max-width:532px; margin:auto; display:flex; gap:12px; align-items:center; }
+#barra button { flex:none; min-width:124px; min-height:56px; }
+#voce { flex:1; min-width:0; font-size:15px; }
+#voce b { display:block; }
+#voce .sentito { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--tenue); }
+#voce.male b { color:var(--oro); }
+
+dialog { width:100%; max-width:560px; height:100%; max-height:100%; margin:auto; border:0; padding:14px; background:var(--fondo); color:var(--testo); }
+dialog::backdrop { background:#000a; }
+#zona { position:relative; margin:10px 0; touch-action:none; user-select:none; }
+#zona canvas { width:100%; display:block; }
+#zona svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+#zona polygon, #zona line { fill:none; stroke:var(--oro); stroke-width:2; vector-effect:non-scaling-stroke; }
+#zona line { stroke-width:1; opacity:.8; }
+.angolo { position:absolute; width:52px; height:52px; margin:-26px 0 0 -26px; border-radius:50%; border:3px solid var(--oro); background:#ffc83d33; cursor:grab; }
+#correggi input { width:100%; height:100%; border:0; border-radius:0; padding:0; text-align:center; background:var(--carta); color:var(--inchiostro); font:700 19px system-ui,sans-serif; }
+#correggi input.dubbia { background:var(--oro); }
+#errori { color:var(--oro); min-height:24px; }
+
+#festa { position:fixed; inset:0; z-index:5; border:0; border-radius:0; background:var(--oro); color:#231a00; display:grid; place-content:center; text-align:center; padding:20px; }
+#festa.bingo { background:var(--timbro); color:#fff; }
+#festa strong { font-size:clamp(56px,19vw,120px); line-height:1; }
+#festa span { font-size:20px; margin-top:16px; }
+</style>
+</head>
+<body>
+<main>
+  <section class="ultimo">
+    <div id="grande" aria-live="polite">–</div>
+    <div class="lato">
+      <div id="recenti"></div>
+      <button id="annulla" disabled>Annulla ultimo</button>
+    </div>
+  </section>
+  <p id="avviso"></p>
+
+  <section id="cartelle"></section>
+  <div class="fila">
+    <button id="fotoCartella" class="forte">Fotografa cartella</button>
+    <button id="aMano">Scrivi a mano</button>
+  </div>
+
+  <h2>Numeri usciti: <span id="quanti">0</span></h2>
+  <p class="tenue">Tocca un numero per segnarlo o toglierlo.</p>
+  <div id="tabellone"></div>
+  <p></p>
+  <div class="fila"><button id="fotoTabellone">Recupera dal tabellone</button></div>
+
+  <h2>Partita</h2>
+  <div class="fila">
+    <button id="cinquinaFatta" aria-pressed="false">Cinquina già assegnata</button>
+    <button id="nuova">Nuova partita</button>
+  </div>
+  <p class="tenue">Il riconoscimento della voce può passare dai server di Google o Apple e di solito richiede internet. Le foto restano sul telefono. Prima di chiamare, controlla sempre la cartella vera.</p>
+</main>
+
+<div id="barra"><div>
+  <button id="ascolta" class="forte">Ascolta</button>
+  <div id="voce"><b>Microfono spento</b><div class="sentito"></div></div>
+</div></div>
+
+<input type="file" id="file" accept="image/*" hidden>
+
+<dialog id="dFoto">
+  <h2 id="titoloFoto"></h2>
+  <p class="tenue">Trascina i 4 cerchi sugli angoli della griglia dei numeri.</p>
+  <div id="zona"><canvas></canvas><svg preserveAspectRatio="none"></svg></div>
+  <div class="fila" id="formati">
+    <button data-per="10">10 per riga</button><button data-per="15">15 per riga</button>
+  </div>
+  <p id="statoFoto" role="status"></p>
+  <div class="fila"><button data-chiudi>Chiudi</button><button id="leggi" class="forte">Leggi numeri</button></div>
+</dialog>
+
+<dialog id="dCorreggi">
+  <h2>Controlla i numeri</h2>
+  <p class="tenue">Confronta con la cartella vera. In giallo quelli dubbi.</p>
+  <div id="correggi" class="griglia"></div>
+  <p id="errori" role="status"></p>
+  <div class="fila"><button data-chiudi>Annulla</button><button id="salva" class="forte">Salva</button></div>
+</dialog>
+
+<dialog id="dTabellone">
+  <h2>Numeri accesi trovati: <span id="nTrovati"></span></h2>
+  <p class="tenue">Tocca per correggere. Verranno aggiunti a quelli già segnati.</p>
+  <div id="anteprima"></div>
+  <p></p>
+  <div class="fila"><button data-chiudi>Annulla</button><button id="inverti">Inverti</button><button id="aggiungi" class="forte">Aggiungi</button></div>
+</dialog>
+
+<button id="festa" hidden><strong></strong><span></span></button>
+<script type="module" src="app.js"></script>
+</body>
+</html>
