@@ -1,5 +1,5 @@
 import { numeriDaTesto, erroriCartella, statoCartella } from './logica.js';
-import { caricaFoto, raddrizza, leggiCartella, leggiTabellone, preparaLettore, MISURA_CARTELLA } from './foto.js';
+import { caricaFoto, cercaCartelle, leggiFoto, leggiTabellone, preparaLettore } from './foto.js?v=2';
 
 const $ = id => document.getElementById(id);
 const CHIAVE = 'bingo-sala';
@@ -148,14 +148,14 @@ $('salva').onclick = () => {
   if (inModifica) stato.cartelle.find(c => c.id === inModifica).griglia = griglia;
   else stato.cartelle.push({ id: `${Date.now()}${Math.random().toString(36).slice(2, 6)}`, griglia });
   $('dCorreggi').close();
-  // Spesso più cartelle stanno sullo stesso foglio: la foto resta aperta per la prossima.
-  if (daFoto) $('statoFoto').textContent = `Cartella ${stato.cartelle.length} salvata. Sposta i cerchi su un'altra, oppure chiudi.`;
   disegna();
+  // Spesso più cartelle stanno sullo stesso foglio: si passa da sola alla prossima.
+  if (daFoto) prossimaCartella();
 };
 $('aMano').onclick = () => apriCorreggi([0, 1, 2].map(() => Array(9).fill(0)), new Set());
 
 // ---------- Foto ----------
-let foto = null, angoli = [], tipoFoto = 'cartella', perRiga = 10, occupato = false;
+let foto = null, angoli = [], trovate = [], quale = 0, tipoFoto = 'cartella', perRiga = 10, occupato = false;
 
 function chiediFoto(tipo) {
   tipoFoto = tipo;
@@ -170,16 +170,35 @@ $('file').onchange = async e => {
   try { foto = await caricaFoto(f); } catch { alert('Non riesco ad aprire questa foto. Prova a scattarne un\'altra.'); return; }
   const { width: w, height: h } = foto;
   angoli = [[.1, .25], [.9, .25], [.9, .75], [.1, .75]].map(([x, y]) => [x * w, y * h]);
+  trovate = []; quale = 0;
+  if (tipoFoto === 'cartella') {
+    try { trovate = cercaCartelle(foto); } catch { /* restano i cerchi da spostare a mano */ }
+    if (trovate.length) angoli = trovate[0].map(p => [...p]);
+  }
   const tela = $('zona').querySelector('canvas');
   tela.width = w; tela.height = h;
   tela.getContext('2d').drawImage(foto, 0, 0);
   $('zona').querySelector('svg').setAttribute('viewBox', `0 0 ${w} ${h}`);
   $('titoloFoto').textContent = tipoFoto === 'cartella' ? 'Inquadra una cartella' : 'Inquadra il tabellone';
   $('formati').hidden = tipoFoto === 'cartella';
-  $('statoFoto').textContent = '';
+  $('statoFoto').textContent = tipoFoto !== 'cartella' ? ''
+    : trovate.length ? dove() : 'Non ho trovato la griglia da solo: sposta i cerchi sugli angoli.';
   disegnaAngoli();
   $('dFoto').showModal();
 };
+
+const dove = () => (trovate.length > 1 ? `Trovate ${trovate.length} cartelle. Questa è la ${quale + 1}.` : 'Cartella trovata.')
+  + ' Se la griglia gialla combacia, leggi i numeri.';
+
+function prossimaCartella() {
+  quale++;
+  if (quale < trovate.length) {
+    angoli = trovate[quale].map(p => [...p]);
+    disegnaAngoli();
+    $('statoFoto').textContent = dove();
+  } else if (trovate.length) $('dFoto').close();
+  else $('statoFoto').textContent = `Cartella ${stato.cartelle.length} salvata. Sposta i cerchi su un'altra, oppure chiudi.`;
+}
 
 function disegnaAngoli() {
   const zona = $('zona'), [a, b, c, d] = angoli;
@@ -215,14 +234,14 @@ $('formati').onclick = e => { if (e.target.dataset.per) { perRiga = +e.target.da
 
 $('leggi').onclick = async () => {
   if (tipoFoto === 'tabellone') { apriAnteprima(leggiTabellone(foto, angoli, perRiga)); return; }
+  const questa = foto; // se intanto si cambia foto, il risultato si butta
   occupato = true;
   $('leggi').disabled = true;
   $('statoFoto').textContent = 'Preparo la lettura…';
   try {
-    const dritta = raddrizza(foto, angoli, ...MISURA_CARTELLA);
-    const { griglia, dubbie } = await leggiCartella(dritta, p => { $('statoFoto').textContent = `Leggo… ${Math.round(p * 100)}%`; });
-    $('statoFoto').textContent = '';
-    if ($('dFoto').open) apriCorreggi(griglia, dubbie, null, true);
+    const { griglia, dubbie } = await leggiFoto(foto, angoli, p => { if (foto === questa) $('statoFoto').textContent = `Leggo… ${Math.round(p * 100)}%`; });
+    if (foto === questa) $('statoFoto').textContent = trovate.length ? dove() : '';
+    if ($('dFoto').open && foto === questa) apriCorreggi(griglia, dubbie, null, true);
   } catch (e) {
     $('statoFoto').textContent = `Lettura non riuscita. ${e?.message ?? ''}`;
   } finally {

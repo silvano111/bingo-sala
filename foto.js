@@ -1,5 +1,6 @@
 // Lettura di cartelle e tabellone dalle foto. Tutto avviene sul telefono.
 import { colonnaDi } from './logica.js';
+import { omografia, trovaCartelle } from './angoli.js';
 
 const TESSERACT = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
 const CELLA = 96;
@@ -17,29 +18,6 @@ export async function caricaFoto(file, max = 1800) {
   t.getContext('2d').drawImage(img, 0, 0, t.width, t.height);
   img.close();
   return t;
-}
-
-// Omografia dal rettangolo w*h ai 4 angoli (alto-sx, alto-dx, basso-dx, basso-sx).
-function omografia(w, h, p) {
-  const da = [[0, 0], [w, 0], [w, h], [0, h]];
-  const m = [];
-  da.forEach(([x, y], i) => {
-    const [X, Y] = p[i];
-    m.push([x, y, 1, 0, 0, 0, -X * x, -X * y, X]);
-    m.push([0, 0, 0, x, y, 1, -Y * x, -Y * y, Y]);
-  });
-  for (let c = 0; c < 8; c++) {
-    let piv = c;
-    for (let r = c + 1; r < 8; r++) if (Math.abs(m[r][c]) > Math.abs(m[piv][c])) piv = r;
-    [m[c], m[piv]] = [m[piv], m[c]];
-    if (Math.abs(m[c][c]) < 1e-9) throw new Error('Angoli non validi');
-    for (let r = 0; r < 8; r++) {
-      if (r === c) continue;
-      const f = m[r][c] / m[c][c];
-      for (let k = c; k < 9; k++) m[r][k] -= f * m[c][k];
-    }
-  }
-  return m.map((r, i) => r[8] / r[i]);
 }
 
 export function raddrizza(foto, angoli, w, h) {
@@ -70,6 +48,17 @@ function grigi(tela, x, y, w, h) {
   const g = new Uint8Array(w * h);
   for (let i = 0; i < g.length; i++) g[i] = d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11;
   return g;
+}
+
+// Angoli di tutte le cartelle riconosciute nella foto (vuoto se non ne trova).
+export function cercaCartelle(foto) {
+  const s = Math.min(1, 1000 / Math.max(foto.width, foto.height));
+  const t = nuovaTela(Math.round(foto.width * s), Math.round(foto.height * s));
+  const ctx = t.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(foto, 0, 0, t.width, t.height);
+  return trovaCartelle(grigi(t, 0, 0, t.width, t.height), t.width, t.height)
+    .map(q => q.map(([x, y]) => [x / s, y / s]));
 }
 
 // Soglia di Otsu: separa i valori in due gruppi. Restituisce anche la distanza fra le medie.
@@ -193,6 +182,15 @@ export async function leggiCartella(tela, progresso = () => {}) {
     progresso((i + 1) / 27);
   }
   return { griglia, dubbie };
+}
+
+// Se quasi niente torna, forse la foto è capovolta: prova anche al contrario e tiene la migliore.
+export async function leggiFoto(foto, angoli, progresso) {
+  const leggi = a => leggiCartella(raddrizza(foto, a, ...MISURA_CARTELLA), progresso);
+  const prima = await leggi(angoli);
+  if (prima.dubbie.size <= 7) return prima;
+  const dopo = await leggi([angoli[2], angoli[3], angoli[0], angoli[1]]);
+  return dopo.dubbie.size < prima.dubbie.size ? dopo : prima;
 }
 
 // Il tabellone ha sempre gli stessi 90 posti: basta capire quali sono accesi.
